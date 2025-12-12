@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Професійний Чат на WebSocket (v2)</title>
+    <style>
+        /* Основні кольори */
+        :root {
+            --primary-color: #008080; /* Teal/Бірюзовий */
+            --secondary-color: #f0f8ff; /* AliceBlue - для фону повідомлень */
+            --background-color: #e6e6e6; /* Світло-сірий фон сторінки */
+            --chat-box-bg: #ffffff;
+            --system-text: #666;
+            --border-color: #dcdcdc;
+        }
+
+        /* Базовий стиль */
+        body {
+            font-family: 'Roboto', sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--background-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* Контейнер чату */
+        .chat-container {
+            width: 100%;
+            max-width: 550px; /* Трохи вужчий */
+            height: 80vh; /* Займає більшу частину висоти екрана */
+            min-height: 500px;
+            background-color: var(--chat-box-bg);
+            border-radius: 8px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Заголовок */
+        h2 {
+            text-align: center;
+            color: #333;
+            padding: 12px;
+            margin: 0;
+            background-color: var(--secondary-color);
+            border-bottom: 1px solid var(--border-color);
+            font-size: 1.2em;
+        }
+
+        /* Область для повідомлень */
+        #chat {
+            padding: 15px;
+            overflow-y: auto;
+            flex-grow: 1;
+            box-sizing: border-box;
+            background-color: #f8f8f8;
+        }
+
+        /* Стиль для окремого повідомлення */
+        .message-box {
+            padding: 8px 12px;
+            margin-bottom: 10px;
+            border-radius: 18px; /* Сильніше заокруглення */
+            max-width: 80%;
+            word-wrap: break-word;
+            line-height: 1.4;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        }
+
+        /* Повідомлення від користувача (відправлене) */
+        .sent {
+            background-color: var(--primary-color);
+            color: white;
+            margin-left: auto; /* Вирівнювання вправо */
+            border-bottom-right-radius: 4px; /* "Хвостик" */
+        }
+
+        /* Повідомлення від сервера (отримане) */
+        .received {
+            background-color: var(--secondary-color);
+            color: #333;
+            margin-right: auto; /* Вирівнювання вліво */
+            border: 1px solid #eee;
+            border-bottom-left-radius: 4px; /* "Хвостик" */
+        }
+
+        /* Стиль для системного/статусного повідомлення */
+        .system-message {
+            text-align: center;
+            color: var(--system-text);
+            font-size: 0.8em;
+            margin: 10px 0;
+            padding: 5px 0;
+            border-bottom: 1px dotted var(--border-color);
+            border-top: 1px dotted var(--border-color);
+        }
+
+        /* Стиль для форми введення */
+        .input-area {
+            display: flex;
+            padding: 15px;
+            background-color: var(--chat-box-bg);
+            border-top: 1px solid var(--border-color);
+        }
+
+        #messageInput {
+            flex-grow: 1;
+            padding: 10px 15px;
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            margin-right: 10px;
+            font-size: 16px;
+        }
+
+        #messageInput:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 2px rgba(0, 128, 128, 0.2);
+        }
+
+        button {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.2s, opacity 0.2s;
+        }
+
+        button:hover {
+            background-color: #006666; /* Темніший Teal */
+        }
+
+        button:disabled {
+            background-color: #b0c4de;
+            cursor: not-allowed;
+            opacity: 0.7;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <h2> WebSocket Тест-Чат</h2>
+
+        <div id="chat">
+            <div class="system-message"> Ініціалізація з'єднання з сервером (ws://localhost:3000)...</div>
+        </div>
+
+        <div class="input-area">
+            <input id="messageInput" placeholder="Введіть повідомлення тут..." onkeypress="handleKey(event)" autofocus>
+            <button onclick="sendMessage()" id="sendButton">Відправити</button>
+        </div>
+    </div>
+
+    <script>
+        // Ініціалізуємо з'єднання
+        const socket = new WebSocket('ws://localhost:3000');
+        const chat = document.getElementById('chat');
+        const messageInput = document.getElementById('messageInput');
+        const sendButton = document.getElementById('sendButton');
+
+        // Функція для додавання повідомлення в чат
+        function displayMessage(text, type = 'received') {
+            const newMessage = document.createElement('div');
+
+            // Якщо це системне повідомлення
+            if (type === 'system') {
+                newMessage.classList.add('system-message');
+                newMessage.innerHTML = text;
+
+                // Видалення попереднього повідомлення про спробу підключення
+                const initialMessage = chat.querySelector('.system-message');
+                if (initialMessage && initialMessage.innerHTML.includes('Ініціалізація з\'єднання')) {
+                    initialMessage.remove();
+                }
+            } else {
+                newMessage.classList.add('message-box', type);
+                // Додаємо префікс, якщо це не системне повідомлення
+                newMessage.innerText = type === 'sent' ? `Ви: ${text}` : `Сервер: ${text}`;
+            }
+
+            chat.appendChild(newMessage);
+
+            // Прокрутка до останнього повідомлення
+            chat.scrollTop = chat.scrollHeight;
+        }
+
+        // Обробник успішного з'єднання
+        socket.onopen = () => {
+            // Змінено текст повідомлення
+            displayMessage(' З’єднання встановлено! Тепер можна надсилати дані.', 'system');
+            sendButton.disabled = false; // Активувати кнопку
+            messageInput.disabled = false; // Активувати поле вводу
+            messageInput.focus();
+        };
+
+        // Обробник отриманих повідомлень
+        socket.onmessage = (event) => {
+            // Отримання чистого тексту. Викликаємо displayMessage з типом 'received'
+            displayMessage(event.data, 'received');
+        };
+
+        // Обробник закриття з'єднання
+        socket.onclose = () => {
+            // Змінено текст повідомлення
+            displayMessage(' З’єднання закрито. Для повторної спроби оновіть сторінку.', 'system');
+            sendButton.disabled = true; // Деактивувати кнопку
+            messageInput.disabled = true; // Деактивувати поле вводу
+        };
+
+        // Обробник помилок
+        socket.onerror = (error) => {
+             // Змінено текст повідомлення
+             displayMessage(' Помилка WebSocket! Переконайтеся, що сервер запущено на порті 3000.', 'system');
+             console.error('WebSocket Error:', error);
+             sendButton.disabled = true; // Деактивувати кнопку
+             messageInput.disabled = true; // Деактивувати поле вводу
+        };
+
+
+        // Функція надсилання повідомлення
+        function sendMessage() {
+            const message = messageInput.value.trim();
+
+            // Перевірка, чи з'єднання відкрите та повідомлення не порожнє
+            if (socket.readyState === WebSocket.OPEN && message) {
+                // Відображаємо відправлене повідомлення в чаті
+                displayMessage(message, 'sent');
+
+                socket.send(message);
+                messageInput.value = ''; // Очистити поле вводу
+                messageInput.focus();
+            } else if (socket.readyState !== WebSocket.OPEN) {
+                // Змінено текст повідомлення
+                displayMessage(" Не вдається надіслати. З'єднання відсутнє.", 'system');
+            }
+        }
+
+        // Початкова деактивація кнопки та поля вводу
+        sendButton.disabled = true;
+        messageInput.disabled = true;
+
+
+        // Обробка натискання Enter
+        function handleKey(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+    </script>
+</body>
+</html>
